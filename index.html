@@ -83,7 +83,7 @@ footer p{max-width:46em}
 <p class="note">Newest first. Prices are in US dollars, as paid on the day.</p>
 <div id="picks"></div>
 <h2>What the AI pot holds</h2>
-<p class="note">Everything bought so far, added up by coin.</p>
+<p class="note">Everything bought so far, added up by coin and valued at live prices.</p>
 <div id="hold"></div>
 <h2>Viewers' pot</h2>
 <p class="note">Once a week, the coin with the most votes in the comments gets $50. Leave your vote on the latest video.</p>
@@ -125,13 +125,15 @@ function sum(a,k){return a.reduce(function(t,x){return t+(x[k]||0)},0)}
 function val(a){return a.reduce(function(t,x){var p=D.prices[x.ticker];return t+(p==null?x.spent:x.coins*p)},0)}
 function table(h,rows){return'<div class="scroll"><table><thead><tr>'+h.map(function(x){return'<th'+(x[1]?' class="n"':'')+'>'+x[0]+'</th>'}).join('')+'</tr></thead><tbody>'+rows.map(function(r){return'<tr>'+r.map(function(c,i){return'<td class="'+(h[i][1]?'n':h[i][2]||'')+'" data-l="'+h[i][0]+'"><span>'+c+'</span></td>'}).join('')+'</tr>'}).join('')+'</tbody></table></div>'}
 function empty(t){return'<div class="empty">'+t+'</div>'}
+var live=null,stale=false;
+function render(){
 var P=D.picks,V=D.viewers,n=P.length;
 var B=P.map(function(p){return{ticker:'BTC',spent:p.btcSpent,coins:p.btcCoins}});
 var pots=[['AI pot','--ai',P,'Starts 1 January'],['Bitcoin pot','--btc',B,'Starts 1 January'],["Viewers' pot",'--view',V,'First vote counted 3 January']].map(function(x){var c=sum(x[2],'spent'),v=val(x[2]);return{name:x[0],c:x[1],cost:c,v:v,g:c?(v/c-1)*100:0,start:x[3]}});
 $('board').innerHTML=pots.map(function(p){return'<div class="pot" style="--c:var('+p.c+')"><h3>'+p.name+'</h3><div class="big">'+usd(p.v)+'</div>'+(p.cost?'<p class="pct">'+pct(p.g)+'</p><p>from '+usd(p.cost)+' put in</p>':'<p>'+p.start+'</p>')+'</div>'}).join('');
-if(!n)$('status').textContent='Day 1 is Friday 1 January 2027.';
+if(!n)$('status').textContent='Day 1 is Friday 1 January 2027.'+(live&&D.prices.BTC?' Bitcoin right now: '+usd(D.prices.BTC)+'.':'');
 else{var d=pots[0].v-pots[1].v;$('status').textContent='Day '+P[n-1].day+' of 365. '+(Math.abs(d)<.005?"It's all square.":(d>0?'The AI':'Bitcoin')+' is ahead by '+usd(Math.abs(d))+'.')}
-var H=D.history;
+var H=D.history;if(live&&n){var td=new Date().toISOString().slice(0,10);H=H.filter(function(h){return h.date!==td}).concat([{date:td,ai:pots[0].g,btc:pots[1].g}])}
 if(H.length<2)$('chart').innerHTML=empty('The lines appear here once there are two days of results.');
 else{
 var sm=innerWidth<720,W=sm?400:960,Ht=sm?280:360,L=62,R=16,T=14,Bm=34,all=[0];H.forEach(function(h){all.push(h.ai,h.btc)});
@@ -147,7 +149,19 @@ var G={};P.forEach(function(p){var g=G[p.ticker]||(G[p.ticker]={coin:p.coin,tick
 var K=Object.keys(G).map(function(k){var g=G[k];g.v=val([g]);return g}).sort(function(a,b){return b.v-a.v});
 $('hold').innerHTML=n?table([['Coin'],['Coins held',1],['Put in',1],['Worth now',1],['Gain or loss',1]],K.map(function(g){return[esc(g.coin)+' <small>'+esc(g.ticker)+'</small>',qty(g.coins),usd(g.spent),usd(g.v),pct((g.v/g.spent-1)*100)]})):empty('Nothing yet. The first coin goes in on Day 1.');
 $('view').innerHTML=V.length?table([['Week'],['Coin'],['Price paid',1],['Worth now',1]],V.slice().reverse().map(function(p){return[p.week+' <small>'+day(p.date)+'</small>',esc(p.coin)+' <small>'+esc(p.ticker)+'</small>',price(p.price),usd(val([p]))]})):empty('No votes counted yet. The first viewers\' pick is on Sunday 3 January.');
-$('upd').textContent=D.updated?'Prices last updated '+day(D.updated,1)+'.':'';
+$('upd').textContent=live?'Prices are live from Coinbase and Kraken, last checked at '+live.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+'. They refresh every minute.':stale?'Live prices are delayed right now'+(D.updated?', so these use prices from '+day(D.updated,1):'')+'.':(D.updated?'Prices last updated '+day(D.updated,1)+'.':'');
+}
+function want(){var w={BTC:1};D.picks.concat(D.viewers).forEach(function(p){w[p.ticker]=1});return Object.keys(w)}
+function j(u){return fetch(u,{cache:'no-store'}).then(function(r){if(!r.ok)throw r.status;return r.json()})}
+function kraken(t){return j('https://api.kraken.com/0/public/Ticker?pair='+(t==='BTC'?'XBT':t)+'USD').then(function(d){var k=Object.keys(d.result||{})[0];return k?+d.result[k].c[0]:null}).catch(function(){return null})}
+function getLive(){
+var T=want(),got={};
+j('https://api.coinbase.com/v2/exchange-rates?currency=USD').then(function(d){var r=d.data.rates;T.forEach(function(t){var x=+r[t];if(x>0)got[t]=1/x})}).catch(function(){})
+.then(function(){var miss=T.filter(function(t){return!(t in got)});return Promise.all(miss.map(function(t){return kraken(t).then(function(v){if(v>0)got[t]=v})}))})
+.then(function(){if(Object.keys(got).length){for(var t in got)D.prices[t]=got[t];live=new Date();stale=false}else stale=true;render()});
+}
+render();getLive();setInterval(function(){if(!document.hidden)getLive()},60000);
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&(!live||new Date()-live>60000))getLive()});
 })();
 </script>
 </body>

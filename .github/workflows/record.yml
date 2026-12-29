@@ -1,0 +1,29 @@
+name: Record pot values
+on:
+  schedule:
+    - cron: "4 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: record
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the saved history
+        run: |
+          mkdir out
+          if git fetch -q --depth=1 origin data; then git show FETCH_HEAD:history.json > out/history.json; fi
+      - name: Record this hour
+        run: python3 scripts/record.py index.html out/history.json
+      - name: Save the history
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -f out/history.json ] || exit 0
+          cd out
+          git init -q -b data
+          git add history.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Pot values $(date -u +%FT%H:%MZ)"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data

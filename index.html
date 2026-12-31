@@ -182,5 +182,6 @@ render();getLive();getHist();setInterval(function(){if(!document.hidden){getLive
 document.addEventListener('visibilitychange',function(){if(!document.hidden&&(!live||new Date()-live>60000))getLive()});
 })();
 </script>
+<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "c8191319dfd14a9d975c7e6e930942ed"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>
